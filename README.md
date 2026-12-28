@@ -10,7 +10,7 @@ Express + GraphQL API for the IronLog app and website, deployed on Vercel.
 | `JWT_SECRET` | **Required.** Long random string that signs sign-in tokens (at least 32 characters). Make one with `openssl rand -base64 48`. Without it, sign-in is refused. |
 | `GEMINI_API_KEY` | Google AI Studio key for notes import (use a key on a billed project for a paid app) |
 | `GEMINI_MODELS` | Optional. Comma-separated model list, tried in order. Default `gemini-3.8-flash,gemini-3.5-flash-lite,gemini-2.5-flash` |
-| `IMPORT_DAILY_LIMIT` | Optional. Notes imports per account per day. Default 20 |
+| `IMPORT_DAILY_LIMIT` | Optional. Notes imports per account per day. Default 10 |
 
 ## Tests
 
