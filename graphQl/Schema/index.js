@@ -6,6 +6,8 @@ module.exports = buildSchema(`
         weight: Int!
         date: String!
         seconds: Int!
+        sets: Int
+        reps: Int
     }
 
     type Lift {
@@ -23,7 +25,6 @@ module.exports = buildSchema(`
     type User {
         _id: ID!
         email: String!
-        password: String!
         createdLifts: [Lift!]
     }
 
@@ -54,12 +55,20 @@ module.exports = buildSchema(`
         password: String!
     }
 
+    input SessionInput {
+        date: String!
+        weight: Int!
+        sets: Int
+        reps: Int
+    }
+
     input LiftInput {
         name: String!
         weight: Int
         sets: Int!
         reps: Int!
         type: String!
+        history: [SessionInput!]
     }
 
     type BodyEntry { date: String! weight: Float! }
@@ -93,9 +102,7 @@ module.exports = buildSchema(`
     }
 
     type RootQuery {
-        lifts: [Lift!]!
         userLifts: [Lift!]!
-        User: [User!]!
         leaderboard: Leaderboard!
         login(email: String!, password: String!): AuthData!
         userBody: UserBody!
@@ -113,6 +120,7 @@ module.exports = buildSchema(`
         removeBodyweight(date: String!): UserBody!
         setBodyweightGoal(goal: Float): UserBody!
         logWorkout(workout: WorkoutLogInput!): [WorkoutLog!]!
+        deleteAccount(password: String!): Boolean!
     }
 
     schema {

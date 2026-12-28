@@ -1,6 +1,7 @@
 const Lift = require('../../models/lift');
 const User = require('../../models/user');
 const { user } = require('./helpers');
+const validate = require('../../lib/validate');
 
 // Shared output mapper so every resolver returns the same Lift shape (incl. sessions).
 const mapLift = (lift) => ({
@@ -14,37 +15,14 @@ const mapLift = (lift) => ({
     sessions: (lift._doc.sessions || []).map(s => ({
         weight: s.weight,
         date: String(s.date),     // epoch ms as string (GraphQL Int can't hold it)
-        seconds: s.seconds || 0
+        seconds: s.seconds || 0,
+        sets: s.sets ?? null,
+        reps: s.reps ?? null
     })),
     creator: user.bind(this, lift._doc.creator)
 });
 
 module.exports = {
-    lifts: () => {
-        return Lift.find().populate('creator').then(lifts => {
-            return lifts.map(lift => ({
-                _id: lift._doc._id.toString(),
-                name: lift._doc.name,
-                weight: lift._doc.weight,
-                sets: lift._doc.sets,
-                reps: lift._doc.reps,
-                type: lift._doc.type,
-                pastWeights: lift._doc.pastWeights,
-                sessions: (lift._doc.sessions || []).map(s => ({
-                    weight: s.weight, date: String(s.date), seconds: s.seconds || 0
-                })),
-                creator: {
-                    _id: lift._doc.creator._id.toString(),
-                    email: lift._doc.creator.email,
-                    createdLifts: []
-                }
-            }));
-        }).catch(err => {
-            console.log(err);
-            throw err;
-        });
-    },
-
     // Cross-user strength leaderboard. Raw strength only (server has no
     // bodyweight) = sum of top-5 Epley estimated 1RMs across a user's lifts.
     leaderboard: async (args, req) => {
@@ -121,18 +99,21 @@ module.exports = {
         if (!req.isAuth) {
             throw new Error('Not authenticated!');
         }
-        const w = args.liftInput.weight;
+        const input = validate.liftInput(args.liftInput);
+        // Notes import sends each dated session it found; otherwise the lift
+        // starts with one session today, as before.
+        const history = validate.history(args.liftInput.history);
+        const w = history.length
+            ? Math.max(input.weight || 0, ...history.map(h => h.weight))
+            : input.weight;
         // Duplicate handling lives on the client (a soft confirm) so users can
         // intentionally keep name variants — the server accepts the create.
         const lift = new Lift({
-            name: String(args.liftInput.name || '').trim().replace(/\s+/g, ' '),
+            ...input,
             weight: w,
-            sets: args.liftInput.sets,
-            reps: args.liftInput.reps,
-            type: args.liftInput.type,
             creator: req.userId,
-            pastWeights: [w],
-            sessions: [{ weight: w, date: Date.now(), seconds: 0 }]
+            pastWeights: history.length ? history.map(h => h.weight) : [w],
+            sessions: history.length ? history : [{ weight: w, date: Date.now(), seconds: 0 }]
         });
         let createdLift;
         return lift.save().then(result => {
@@ -164,15 +145,16 @@ module.exports = {
                 throw new Error('Not authorized to edit this lift.');
             }
             const oldWeight = lift.weight;
-            lift.name = args.liftInput.name || lift.name;
-            lift.weight = args.liftInput.weight || lift.weight;
-            lift.sets = args.liftInput.sets || lift.sets;
-            lift.reps = args.liftInput.reps || lift.reps;
-            lift.type = args.liftInput.type || lift.type;
+            const input = validate.liftInput(args.liftInput || {}, { partial: true });
+            lift.name = input.name || lift.name;
+            lift.weight = input.weight || lift.weight;
+            lift.sets = input.sets || lift.sets;
+            lift.reps = input.reps || lift.reps;
+            lift.type = input.type || lift.type;
             // Keep pastWeights and sessions aligned when the weight changes
-            if (args.liftInput.weight && args.liftInput.weight !== oldWeight) {
-                lift.pastWeights.push(args.liftInput.weight);
-                lift.sessions.push({ weight: args.liftInput.weight, date: Date.now(), seconds: 0 });
+            if (input.weight && input.weight !== oldWeight) {
+                lift.pastWeights.push(input.weight);
+                lift.sessions.push({ weight: input.weight, date: Date.now(), seconds: 0 });
             }
             return lift.save();
         }).then(mapLift).catch(err => {
@@ -194,9 +176,10 @@ module.exports = {
             if (lift.creator.toString() !== req.userId) {
                 throw new Error('Not authorized to edit this lift.');
             }
-            const w = args.weight;
+            const w = validate.clampInt(args.weight, 0, 2000, 'Weight');
+            if ((lift.sessions || []).length >= 5000) throw new Error('This lift has too many sessions.');
             lift.pastWeights.push(w);
-            lift.sessions.push({ weight: w, date: Date.now(), seconds: args.seconds || 0 });
+            lift.sessions.push({ weight: w, date: Date.now(), seconds: validate.clampInt(args.seconds || 0, 0, 86400, 'Duration') });
             if (w > lift.weight) lift.weight = w; // a new PR raises the working max
             return lift.save();
         }).then(mapLift).catch(err => {

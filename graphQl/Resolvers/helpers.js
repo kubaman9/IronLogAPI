@@ -17,7 +17,8 @@ const user = userId => {
         if (!user) {
             throw new Error('User not found.');
         }
-        return { ...user._doc, _id: user._doc._id.toString(), password: "null", createdLifts: lifts.bind(this, user._doc.createdLifts) };
+        const { password, ...safe } = user._doc;
+        return { ...safe, _id: user._doc._id.toString(), createdLifts: lifts.bind(this, user._doc.createdLifts) };
     }).catch(err => {
         throw err;
     });

@@ -26,6 +26,9 @@ const userSchema = new Schema({
         lifts: [{ name: String, type: { type: String } }],
         prs: [String],
     }],
+    // Notes-import allowance: how many imports ran on importDay (YYYY-MM-DD, UTC).
+    importDay: { type: String, default: null },
+    importCount: { type: Number, default: 0 },
 });
 
 module.exports = mongoose.model('User', userSchema);

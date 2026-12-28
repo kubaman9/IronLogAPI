@@ -58,13 +58,14 @@ app.use(async (req, res, next) => {
 
 app.use(isAuth);
 
-app.use(bodyParser.json());
+app.use(bodyParser.json({ limit: '100kb' }));
 
 app.use('/graphql', graphqlHTTP((req) => ({
     schema: graphQlSchema,
     rootValue: graphQlResolvers,
     context: req,
-    graphiql: true
+    // The in-browser query explorer only runs locally, never on the live API.
+    graphiql: process.env.NODE_ENV !== 'production' && !process.env.VERCEL
 })));
 
 if (require.main === module) {

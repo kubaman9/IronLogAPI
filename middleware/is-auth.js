@@ -1,31 +1,22 @@
-jwt = require('jsonwebtoken');
+const jwt = require('jsonwebtoken');
+const jwtSecret = require('../lib/jwtSecret');
 
 module.exports = (req, res, next) => {
+    req.isAuth = false;
     const authHeader = req.get('Authorization');
-    if (!authHeader) {
-        req.isAuth = false;
-        return next();
-    }
+    if (!authHeader) return next();
     const token = authHeader.split(' ')[1];
-    if (!token || token === '') {
-        req.isAuth = false;
-        return next();
-    }
+    if (!token) return next();
 
     let decodedToken;
     try {
-        decodedToken = jwt.verify(token, 'somesupersecretkey');
+        decodedToken = jwt.verify(token, jwtSecret(), { algorithms: ['HS256'] });
     } catch (err) {
-        req.isAuth = false;
+        if (/JWT_SECRET/.test(err.message)) console.error(err.message);
         return next();
     }
-
-    if (!decodedToken) {
-        req.isAuth = false;
-        return next();
-    }
+    if (!decodedToken || !decodedToken.userId) return next();
     req.isAuth = true;
     req.userId = decodedToken.userId;
     next();
-
-}
+};

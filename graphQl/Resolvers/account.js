@@ -1,4 +1,7 @@
+const bcrypt = require('bcryptjs');
 const User = require('../../models/user');
+const Lift = require('../../models/lift');
+const validate = require('../../lib/validate');
 
 const MAX_WORKOUTS = 60;
 const dayStart = (ms) => { const d = new Date(ms); d.setHours(0, 0, 0, 0); return d.getTime(); };
@@ -51,7 +54,8 @@ module.exports = {
     logBodyweight: async (args, req) => {
         const user = await requireUser(req);
         const weight = Math.round((args.weight || 0) * 10) / 10;
-        if (!(weight > 0)) throw new Error('Weight must be positive.');
+        if (!(weight > 0) || weight > 1500) throw new Error('Weight must be between 0 and 1500.');
+        if ((user.bodyweight || []).length >= 5000) throw new Error('Too many body-weight entries.');
         const key = dayStart(args.date ? parseInt(args.date, 10) : Date.now());
         user.bodyweight = (user.bodyweight || []).filter(e => dayStart(e.date) !== key);
         user.bodyweight.push({ date: key, weight });
@@ -69,7 +73,7 @@ module.exports = {
 
     setBodyweightGoal: async (args, req) => {
         const user = await requireUser(req);
-        user.bodyweightGoal = (args.goal && args.goal > 0) ? args.goal : null;
+        user.bodyweightGoal = (args.goal && args.goal > 0 && args.goal <= 1500) ? args.goal : null;
         await user.save();
         return mapBody(user);
     },
@@ -78,19 +82,26 @@ module.exports = {
     logWorkout: async (args, req) => {
         const user = await requireUser(req);
         const w = args.workout;
+        const date = w.date ? parseInt(w.date, 10) : Date.now();
         user.workouts = [{
-            date: w.date ? parseInt(w.date, 10) : Date.now(),
-            mode: w.mode,
+            date: Number.isFinite(date) ? date : Date.now(),
             deload: !!w.deload,
             pushIt: !!w.pushIt,
-            durationSec: w.durationSec || 0,
-            doneSets: w.doneSets || 0,
-            totalSets: w.totalSets || 0,
-            volume: w.volume || 0,
-            lifts: (w.lifts || []).map(l => ({ name: l.name, type: l.type })),
-            prs: w.prs || [],
+            ...validate.workout(w),
         }, ...(user.workouts || [])].slice(0, MAX_WORKOUTS);
         await user.save();
         return mapWorkouts(user);
+    },
+
+    // Deletes the account and every lift it owns. App Store and Google Play
+    // both require in-app account deletion for apps that let people sign up.
+    // Asks for the password again so a stolen phone session can't do it alone.
+    deleteAccount: async (args, req) => {
+        const user = await requireUser(req);
+        const ok = await bcrypt.compare(String(args.password || ''), user.password);
+        if (!ok) throw new Error('Password is incorrect.');
+        await Lift.deleteMany({ creator: user._id });
+        await User.deleteOne({ _id: user._id });
+        return true;
     },
 };

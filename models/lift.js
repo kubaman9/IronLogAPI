@@ -5,7 +5,10 @@ const Schema = mongoose.Schema;
 const sessionSchema = new Schema({
         weight: { type: Number },
         date: { type: Number, default: Date.now },   // epoch ms
-        seconds: { type: Number, default: 0 }
+        seconds: { type: Number, default: 0 },
+        // Only on sessions from notes import, where each day's sets/reps are known.
+        sets: { type: Number },
+        reps: { type: Number }
 }, { _id: false });
 
 const liftSchema = new Schema({
