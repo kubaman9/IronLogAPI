@@ -121,6 +121,7 @@ module.exports = buildSchema(`
         setBodyweightGoal(goal: Float): UserBody!
         logWorkout(workout: WorkoutLogInput!): [WorkoutLog!]!
         deleteAccount(password: String!): Boolean!
+        reportProblem(message: String!, build: String, platform: String): Boolean!
     }
 
     schema {

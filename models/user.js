@@ -29,6 +29,9 @@ const userSchema = new Schema({
     // Notes-import allowance: how many imports ran on importDay (YYYY-MM-DD, UTC).
     importDay: { type: String, default: null },
     importCount: { type: Number, default: 0 },
+    // Bug-report allowance, same idea.
+    reportDay: { type: String, default: null },
+    reportCount: { type: Number, default: 0 },
 });
 
 module.exports = mongoose.model('User', userSchema);

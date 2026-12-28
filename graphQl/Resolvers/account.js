@@ -1,6 +1,9 @@
 const bcrypt = require('bcryptjs');
 const User = require('../../models/user');
 const Lift = require('../../models/lift');
+const Report = require('../../models/report');
+
+const REPORTS_PER_DAY = 5;
 const validate = require('../../lib/validate');
 
 const MAX_WORKOUTS = 60;
@@ -101,7 +104,30 @@ module.exports = {
         const ok = await bcrypt.compare(String(args.password || ''), user.password);
         if (!ok) throw new Error('Password is incorrect.');
         await Lift.deleteMany({ creator: user._id });
+        await Report.deleteMany({ user: user._id });
         await User.deleteOne({ _id: user._id });
+        return true;
+    },
+
+    // Saves a bug report from the app (capped per account per day).
+    reportProblem: async (args, req) => {
+        const user = await requireUser(req);
+        const message = String(args.message || '').trim();
+        if (message.length < 3) throw new Error('Tell us a little about the problem.');
+        if (message.length > 2000) throw new Error('Keep it under 2000 characters.');
+        const today = new Date().toISOString().slice(0, 10);
+        const used = user.reportDay === today ? (user.reportCount || 0) : 0;
+        if (used >= REPORTS_PER_DAY) throw new Error("Thanks! You've sent the most reports for today.");
+        await Report.create({
+            user: user._id,
+            username: user.email,
+            message,
+            build: String(args.build || '').slice(0, 40),
+            platform: String(args.platform || '').slice(0, 40),
+        });
+        user.reportDay = today;
+        user.reportCount = used + 1;
+        await user.save();
         return true;
     },
 };
