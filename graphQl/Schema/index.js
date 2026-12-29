@@ -71,6 +71,33 @@ module.exports = buildSchema(`
         history: [SessionInput!]
     }
 
+    type FriendPR { lift: String! weight: Int! date: String! }
+    type FriendSummary {
+        userId: ID!
+        username: String!
+        sharing: Boolean!
+        ranked: Boolean!
+        rank: Int!
+        total: Int!
+        score: Int!
+        sessionsNeeded: Int!
+        lastWorkout: String
+        lastSplit: String
+        nextSplit: String
+        nextSplitChosen: Boolean!
+        recentPrs: [FriendPR!]!
+        unread: Int!
+    }
+    type FriendRequest { userId: ID! username: String! incoming: Boolean! createdAt: String! }
+    type FriendsData {
+        friends: [FriendSummary!]!
+        requests: [FriendRequest!]!
+        sharing: Boolean!
+        mySplit: String
+        mySplitChosen: Boolean!
+    }
+    type ChatMessage { id: ID! fromMe: Boolean! kind: String! text: String! split: String createdAt: String! }
+
     type BodyEntry { date: String! weight: Float! }
     type UserBody { entries: [BodyEntry!]! goal: Float }
 
@@ -107,6 +134,8 @@ module.exports = buildSchema(`
         login(email: String!, password: String!): AuthData!
         userBody: UserBody!
         workoutHistory: [WorkoutLog!]!
+        friends: FriendsData!
+        messages(friendId: ID!): [ChatMessage!]!
     }
 
     type RootMutation {
@@ -122,6 +151,12 @@ module.exports = buildSchema(`
         logWorkout(workout: WorkoutLogInput!): [WorkoutLog!]!
         deleteAccount(password: String!): Boolean!
         reportProblem(message: String!, build: String, platform: String): Boolean!
+        sendFriendRequest(username: String!): String!
+        respondFriendRequest(userId: ID!, accept: Boolean!): Boolean!
+        removeFriend(userId: ID!): Boolean!
+        sendMessage(friendId: ID!, kind: String!, text: String, split: String): Boolean!
+        setNextSplit(split: String): Boolean!
+        setFriendSharing(on: Boolean!): Boolean!
     }
 
     schema {

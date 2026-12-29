@@ -32,6 +32,17 @@ const userSchema = new Schema({
     // Bug-report allowance, same idea.
     reportDay: { type: String, default: null },
     reportCount: { type: Number, default: 0 },
+    // Daily write and message allowances (see lib/limits.js).
+    writeDay: { type: String, default: null },
+    writeCount: { type: Number, default: 0 },
+    msgDay: { type: String, default: null },
+    msgCount: { type: Number, default: 0 },
+    // Friends: what friends can see, and the split you said you'll hit next.
+    shareWithFriends: { type: Boolean, default: true },
+    nextSplit: {
+        name: { type: String, default: null },
+        setAt: { type: Number, default: 0 },
+    },
 });
 
 module.exports = mongoose.model('User', userSchema);

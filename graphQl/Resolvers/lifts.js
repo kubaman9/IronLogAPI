@@ -2,6 +2,11 @@ const Lift = require('../../models/lift');
 const User = require('../../models/user');
 const { user } = require('./helpers');
 const validate = require('../../lib/validate');
+const L = require('../../lib/limits');
+const takeDailySlot = require('../../lib/dailySlot');
+const { computeBoard } = require('../../lib/board');
+
+const writeSlot = (userId) => takeDailySlot(userId, 'writeDay', 'writeCount', L.WRITES_PER_DAY);
 
 // Shared output mapper so every resolver returns the same Lift shape (incl. sessions).
 const mapLift = (lift) => ({
@@ -29,47 +34,14 @@ module.exports = {
         if (!req.isAuth) {
             throw new Error('Not authenticated!');
         }
-        const SESSIONS_REQUIRED = 3; // distinct workout days before a user is ranked
-
-        // Distinct calendar days a user has logged across all their lifts.
-        const sessionDayCount = (lifts) => {
-            const days = new Set();
-            (lifts || []).forEach(l => (l.sessions || []).forEach(s => {
-                const ms = Number(s.date);
-                if (ms) {
-                    const d = new Date(ms);
-                    days.add(`${d.getUTCFullYear()}-${d.getUTCMonth()}-${d.getUTCDate()}`);
-                }
-            }));
-            return days.size;
-        };
-
         const users = await User.find().populate('createdLifts');
-        const everyone = users.map(u => {
-            const lifts = u.createdLifts || [];
-            const per = lifts.map(l => {
-                const pw = (l.pastWeights && l.pastWeights.length) ? l.pastWeights : [l.weight || 0];
-                const max = Math.max(...pw);
-                return Math.round(max * (1 + (l.reps || 1) / 30)); // Epley 1RM
-            }).sort((a, b) => b - a);
-            return {
-                userId: u._id.toString(),
-                username: String(u.email || 'lifter').split('@')[0],
-                score: per.slice(0, 5).reduce((a, b) => a + b, 0),
-                days: sessionDayCount(lifts),
-            };
-        });
-
-        // Only users with enough logged sessions appear on the board.
-        const ranked = everyone.filter(u => u.days >= SESSIONS_REQUIRED).sort((a, b) => b.score - a.score);
+        const { ranked, byId } = computeBoard(users);
+        const me = byId.get(req.userId);
         const total = ranked.length;
-
-        const me = everyone.find(u => u.userId === req.userId);
-        const myDays = me ? me.days : 0;
-        const isRanked = myDays >= SESSIONS_REQUIRED;
-        const idx = isRanked ? ranked.findIndex(s => s.userId === req.userId) : -1;
-        const rank = idx >= 0 ? idx + 1 : 0;
+        const isRanked = !!(me && me.ranked);
+        const rank = isRanked ? me.rank : 0;
         const percentile = (isRanked && total > 0) ? Math.max(1, Math.round((rank / total) * 100)) : 100;
+        const myDays = me ? me.days : 0;
 
         return {
             total,
@@ -78,7 +50,7 @@ module.exports = {
             score: me ? me.score : 0,
             ranked: isRanked,
             sessionsLogged: myDays,
-            sessionsNeeded: Math.max(0, SESSIONS_REQUIRED - myDays),
+            sessionsNeeded: me ? me.sessionsNeeded : 3,
             top: ranked.slice(0, 3).map(s => ({ username: s.username, score: s.score })),
         };
     },
@@ -95,11 +67,15 @@ module.exports = {
         });
     },
 
-    createLift: (args, req) => {
+    createLift: async (args, req) => {
         if (!req.isAuth) {
             throw new Error('Not authenticated!');
         }
         const input = validate.liftInput(args.liftInput);
+        await writeSlot(req.userId);
+        if (await Lift.countDocuments({ creator: req.userId }) >= L.MAX_LIFTS) {
+            throw (new Error(`Your library is full (${L.MAX_LIFTS} lifts). Delete some you don't use to add more.`));
+        }
         // Notes import sends each dated session it found; otherwise the lift
         // starts with one session today, as before.
         const history = validate.history(args.liftInput.history);
@@ -133,10 +109,11 @@ module.exports = {
         });
     },
 
-    editLift: (args, req) => {
+    editLift: async (args, req) => {
         if (!req.isAuth) {
             throw new Error('Not authenticated!');
         }
+        await writeSlot(req.userId);
         return Lift.findById(args.liftId).then(lift => {
             if (!lift) {
                 throw new Error('Lift not found.');
@@ -165,10 +142,11 @@ module.exports = {
 
     // Log a completed workout session: always records a new entry (even if the
     // weight equals the current max) with the date and how long it took.
-    logSession: (args, req) => {
+    logSession: async (args, req) => {
         if (!req.isAuth) {
             throw new Error('Not authenticated!');
         }
+        await writeSlot(req.userId);
         return Lift.findById(args.liftId).then(lift => {
             if (!lift) {
                 throw new Error('Lift not found.');
@@ -177,7 +155,11 @@ module.exports = {
                 throw new Error('Not authorized to edit this lift.');
             }
             const w = validate.clampInt(args.weight, 0, 2000, 'Weight');
-            if ((lift.sessions || []).length >= 5000) throw new Error('This lift has too many sessions.');
+            // At the cap, drop the oldest session so logging never stops working.
+            if ((lift.sessions || []).length >= L.MAX_SESSIONS_PER_LIFT) {
+                lift.sessions.splice(0, lift.sessions.length - L.MAX_SESSIONS_PER_LIFT + 1);
+                lift.pastWeights.splice(0, Math.max(0, lift.pastWeights.length - L.MAX_SESSIONS_PER_LIFT + 1));
+            }
             lift.pastWeights.push(w);
             lift.sessions.push({ weight: w, date: Date.now(), seconds: validate.clampInt(args.seconds || 0, 0, 86400, 'Duration') });
             if (w > lift.weight) lift.weight = w; // a new PR raises the working max

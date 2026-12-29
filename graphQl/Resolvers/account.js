@@ -3,10 +3,15 @@ const User = require('../../models/user');
 const Lift = require('../../models/lift');
 const Report = require('../../models/report');
 
+const Friendship = require('../../models/friendship');
+const Message = require('../../models/message');
+const L = require('../../lib/limits');
+const takeDailySlot = require('../../lib/dailySlot');
+
 const REPORTS_PER_DAY = 5;
 const validate = require('../../lib/validate');
 
-const MAX_WORKOUTS = 60;
+const MAX_WORKOUTS = require('../../lib/limits').MAX_WORKOUTS_KEPT;
 const dayStart = (ms) => { const d = new Date(ms); d.setHours(0, 0, 0, 0); return d.getTime(); };
 
 // Output mappers (date stored as Number, returned as String to dodge GraphQL Int limits).
@@ -58,10 +63,14 @@ module.exports = {
         const user = await requireUser(req);
         const weight = Math.round((args.weight || 0) * 10) / 10;
         if (!(weight > 0) || weight > 1500) throw new Error('Weight must be between 0 and 1500.');
-        if ((user.bodyweight || []).length >= 5000) throw new Error('Too many body-weight entries.');
+        await takeDailySlot(user._id, 'writeDay', 'writeCount', L.WRITES_PER_DAY);
         const key = dayStart(args.date ? parseInt(args.date, 10) : Date.now());
         user.bodyweight = (user.bodyweight || []).filter(e => dayStart(e.date) !== key);
         user.bodyweight.push({ date: key, weight });
+        // At the cap, keep the newest entries.
+        if (user.bodyweight.length > L.MAX_BODYWEIGHT_ENTRIES) {
+            user.bodyweight = user.bodyweight.sort((a, b) => a.date - b.date).slice(-L.MAX_BODYWEIGHT_ENTRIES);
+        }
         await user.save();
         return mapBody(user);
     },
@@ -84,6 +93,7 @@ module.exports = {
     // Prepend a workout summary, cap the stored history.
     logWorkout: async (args, req) => {
         const user = await requireUser(req);
+        await takeDailySlot(user._id, 'writeDay', 'writeCount', L.WRITES_PER_DAY);
         const w = args.workout;
         const date = w.date ? parseInt(w.date, 10) : Date.now();
         user.workouts = [{
@@ -105,6 +115,8 @@ module.exports = {
         if (!ok) throw new Error('Password is incorrect.');
         await Lift.deleteMany({ creator: user._id });
         await Report.deleteMany({ user: user._id });
+        await Friendship.deleteMany({ $or: [{ requester: user._id }, { recipient: user._id }] });
+        await Message.deleteMany({ $or: [{ from: user._id }, { to: user._id }] });
         await User.deleteOne({ _id: user._id });
         return true;
     },
