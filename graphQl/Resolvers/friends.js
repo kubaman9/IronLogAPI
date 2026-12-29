@@ -6,6 +6,7 @@ const { computeBoard } = require('../../lib/board');
 const { splitOf, nextSplit, SPLITS } = require('../../lib/splits');
 const L = require('../../lib/limits');
 const takeDailySlot = require('../../lib/dailySlot');
+const Report = require('../../models/report');
 
 // Friends: add by exact username (no public directory), accept, then each
 // side sees the other's rank, next split and recent PRs, and can message or
@@ -120,9 +121,12 @@ module.exports = {
         const name = String(args.username || '').trim();
         if (!name) throw new Error('Enter a username.');
         const target = await User.findOne({ email: name }) || await User.findOne({ email: name }).collation(CASE_INSENSITIVE);
-        if (!target || idStr(target._id) === idStr(me._id)) {
-            throw new Error(target ? "That's you." : 'No one with that username. Check the spelling.');
-        }
+        const blockedEitherWay = target && (
+            (me.blocked || []).some(b => idStr(b) === idStr(target._id)) ||
+            (target.blocked || []).some(b => idStr(b) === idStr(me._id)));
+        // A block looks the same as a name that doesn't exist.
+        if (!target || blockedEitherWay) throw new Error('No one with that username. Check the spelling.');
+        if (idStr(target._id) === idStr(me._id)) throw new Error("That's you.");
         await takeDailySlot(me._id, 'writeDay', 'writeCount', L.WRITES_PER_DAY);
         const existing = await Friendship.findOne({ $or: [{ requester: me._id, recipient: target._id }, { requester: target._id, recipient: me._id }] });
         if (existing) {
@@ -184,6 +188,37 @@ module.exports = {
         const old = await Message.find({ $or: [{ from: me._id, to: args.friendId }, { from: args.friendId, to: me._id }] })
             .sort({ createdAt: -1 }).skip(L.MESSAGES_KEPT_PER_FRIEND).select('_id');
         if (old.length) await Message.deleteMany({ _id: { $in: old.map(m => m._id) } });
+        return true;
+    },
+
+    // Block: unfriends, deletes your messages, and stops requests and messages
+    // both ways. Apple requires a way to block abusive users in apps with
+    // user-to-user messaging. An optional reason files a report too.
+    blockUser: async (args, req) => {
+        const me = await requireUser(req);
+        if (idStr(args.userId) === idStr(me._id)) throw new Error("You can't block yourself.");
+        const other = await User.findById(args.userId);
+        if (!other) return true;
+        const pair = [{ requester: me._id, recipient: other._id }, { requester: other._id, recipient: me._id }];
+        await Friendship.deleteMany({ $or: pair });
+        await Message.deleteMany({ $or: [{ from: me._id, to: other._id }, { from: other._id, to: me._id }] });
+        if (!(me.blocked || []).some(b => idStr(b) === idStr(other._id))) {
+            me.blocked = [...(me.blocked || []), other._id].slice(-500);
+            await me.save();
+        }
+        const reason = String(args.reason || '').trim();
+        if (reason) await Report.create({ user: me._id, username: me.email, message: `[user report] ${nameOf(other)} (${idStr(other._id)}): ${reason.slice(0, 2000)}`, build: 'block', platform: '' });
+        return true;
+    },
+
+    // Report a user's messages or behavior without blocking (saved for review).
+    reportUser: async (args, req) => {
+        const me = await requireUser(req);
+        const reason = String(args.reason || '').trim();
+        if (reason.length < 3) throw new Error('Say briefly what happened.');
+        await takeDailySlot(me._id, 'reportDay', 'reportCount', 5, "Thanks! You've sent the most reports for today.");
+        const other = await User.findById(args.userId);
+        await Report.create({ user: me._id, username: me.email, message: `[user report] ${other ? nameOf(other) : '(deleted)'} (${idStr(args.userId)}): ${reason.slice(0, 2000)}`, build: 'report', platform: '' });
         return true;
     },
 

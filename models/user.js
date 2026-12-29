@@ -39,6 +39,8 @@ const userSchema = new Schema({
     msgCount: { type: Number, default: 0 },
     // Friends: what friends can see, and the split you said you'll hit next.
     shareWithFriends: { type: Boolean, default: true },
+    // People this user blocked: no friend requests or messages either way.
+    blocked: [{ type: Schema.Types.ObjectId, ref: 'User' }],
     nextSplit: {
         name: { type: String, default: null },
         setAt: { type: Number, default: 0 },

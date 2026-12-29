@@ -157,6 +157,8 @@ module.exports = buildSchema(`
         sendMessage(friendId: ID!, kind: String!, text: String, split: String): Boolean!
         setNextSplit(split: String): Boolean!
         setFriendSharing(on: Boolean!): Boolean!
+        blockUser(userId: ID!, reason: String): Boolean!
+        reportUser(userId: ID!, reason: String!): Boolean!
     }
 
     schema {
