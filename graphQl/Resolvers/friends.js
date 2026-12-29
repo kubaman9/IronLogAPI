@@ -7,6 +7,7 @@ const { splitOf, nextSplit, SPLITS } = require('../../lib/splits');
 const L = require('../../lib/limits');
 const takeDailySlot = require('../../lib/dailySlot');
 const Report = require('../../models/report');
+const { checkMessage } = require('../../lib/messageFilter');
 
 // Friends: add by exact username (no public directory), accept, then each
 // side sees the other's rank, next split and recent PRs, and can message or
@@ -182,6 +183,8 @@ module.exports = {
         const text = String(args.text || '').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').trim().slice(0, 280);
         const split = args.split && SPLITS.includes(args.split) ? args.split : null;
         if (kind === 'text' && !text) throw new Error('Type a message.');
+        const blocked = checkMessage(text);
+        if (blocked) throw new Error(blocked);
         await takeDailySlot(me._id, 'msgDay', 'msgCount', L.MESSAGES_PER_DAY, "You've sent a lot today. Try again tomorrow.");
         await Message.create({ from: me._id, to: args.friendId, kind, text, split });
         // Keep only the newest messages for this pair.
